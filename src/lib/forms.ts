@@ -39,3 +39,21 @@ export async function submitForm(
     return { ok: false, error: FALLBACK_ERROR };
   }
 }
+
+// Adds an email to Shopify's subscriber list through /api/subscribe.
+// Returns true only when Shopify saved it. It is switched off until the
+// Shopify key is added in Vercel (see app/api/subscribe/route.ts), and it
+// never throws, so a sign-up form can always fall back to the inbox email.
+export async function subscribeToUpdates(email: string, website = ""): Promise<boolean> {
+  try {
+    const response = await fetch("/api/subscribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, website }),
+    });
+    const data = await response.json().catch(() => null);
+    return Boolean(response.ok && data?.saved);
+  } catch {
+    return false;
+  }
+}

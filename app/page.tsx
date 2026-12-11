@@ -26,6 +26,11 @@ export default function Home() {
       <FindUs />
       <ShippingReturns />
       <FAQ />
+      <section id="newsletter" className="py-16 bg-background scroll-mt-20">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
+          <EmailSignup />
+        </div>
+      </section>
       <ContactSection />
     </div>
   );
