@@ -185,8 +185,8 @@ npm run start
 - **Real Checkout**: Checkout redirects to Shopify's secure checkout page for payment processing.
 - **Product Management**: Add/edit products in your Shopify Admin panel.
 - **Inventory Sync**: Product availability syncs in real-time with Shopify.
-- **Email Signup**: Currently stores in memory only. Integrate with email service (Mailchimp, SendGrid, etc.).
-- **Contact Form**: Submissions logged to console. Add backend integration as needed.
+- **Email Signup**: The "Stay in the loop" box on the home page (and the contact form's "Sign up for updates" checkbox) emails each sign-up to the Wadee Harvest inbox through Web3Forms. Once `SHOPIFY_ADMIN_ACCESS_TOKEN` is set in Vercel, sign-ups are also added to Shopify's email subscriber list. Setup steps are at the top of `app/api/subscribe/route.ts`.
+- **Contact Form**: Submissions are emailed to the Wadee Harvest inbox through Web3Forms (`src/lib/forms.ts`).
 - **Environment Variables**: Never commit `.env.local` - it contains sensitive API credentials.
 
 ## 🛠 Tech Stack
