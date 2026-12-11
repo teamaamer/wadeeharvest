@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { CONTACT_EMAIL } from "@/lib/site";
-import { submitForm } from "@/lib/forms";
+import { submitForm, subscribeToUpdates } from "@/lib/forms";
 
 export function ContactSection() {
   const [formData, setFormData] = useState({
@@ -78,6 +78,11 @@ export function ContactSection() {
     if (!result.ok) {
       setSendError(result.error);
       return;
+    }
+
+    // Also add them to Shopify's subscriber list (no-op until it is switched on).
+    if (formData.signUpForUpdates) {
+      void subscribeToUpdates(formData.email);
     }
 
     setIsSubmitted(true);
