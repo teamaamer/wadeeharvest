@@ -4,22 +4,61 @@ import { NextResponse, type NextRequest } from "next/server";
 // (Shopify admin > Customers > Email subscribers), the same list the old
 // Shopify site's sign-up forms filled.
 //
-// It stays switched off until SHOPIFY_ADMIN_ACCESS_TOKEN is set in Vercel.
-// Until then it answers { saved: false } and the sign-up still reaches the
-// Wadee Harvest inbox by email (see src/lib/forms.ts).
+// It stays switched off until SHOPIFY_CLIENT_ID and SHOPIFY_CLIENT_SECRET are
+// set in Vercel. Until then it answers { saved: false } and the sign-up still
+// reaches the Wadee Harvest inbox by email (see src/lib/forms.ts).
 //
 // To switch it on:
-//   1. Shopify admin > Settings > Apps and sales channels > Develop apps:
-//      create an app with the Admin API scopes read_customers and
-//      write_customers, install it, and copy its Admin API access token.
-//   2. Vercel > Project > Settings > Environment Variables: add
-//      SHOPIFY_ADMIN_ACCESS_TOKEN with that token (do NOT prefix it with
-//      NEXT_PUBLIC_; it must stay on the server), then redeploy.
+//   1. Shopify Dev Dashboard (dev.shopify.com) > Apps > Create app. Give the
+//      app the Admin API scopes read_customers and write_customers, release
+//      the version, and install the app on the Wadee Harvest store.
+//   2. In the app's Settings, copy the Client ID and Client secret.
+//   3. Vercel > Project > Settings > Environment Variables: add
+//      SHOPIFY_CLIENT_ID and SHOPIFY_CLIENT_SECRET (do NOT prefix them with
+//      NEXT_PUBLIC_; they must stay on the server), then redeploy.
+//   If NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN is not the store's .myshopify.com
+//   address, also add SHOPIFY_ADMIN_STORE_DOMAIN with that address.
+//
+// Shopify no longer issues permanent Admin API keys for new apps. The client
+// ID and secret are exchanged for an access token that lasts 24 hours, so the
+// token is fetched when needed and reused until it is about to expire.
 
-const ADMIN_TOKEN = process.env.SHOPIFY_ADMIN_ACCESS_TOKEN;
+const CLIENT_ID = process.env.SHOPIFY_CLIENT_ID;
+const CLIENT_SECRET = process.env.SHOPIFY_CLIENT_SECRET;
 const STORE_DOMAIN =
   process.env.SHOPIFY_ADMIN_STORE_DOMAIN || process.env.NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN;
 const API_VERSION = "2026-10";
+
+let cachedToken: { value: string; expiresAt: number } | null = null;
+
+async function getAccessToken(): Promise<string> {
+  // Reuse the token until a minute before Shopify expires it.
+  if (cachedToken && cachedToken.expiresAt - 60_000 > Date.now()) {
+    return cachedToken.value;
+  }
+  const response = await fetch(`https://${STORE_DOMAIN}/admin/oauth/access_token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "client_credentials",
+      client_id: CLIENT_ID as string,
+      client_secret: CLIENT_SECRET as string,
+    }),
+    cache: "no-store",
+  });
+  const body = (await response.json().catch(() => null)) as {
+    access_token?: string;
+    expires_in?: number;
+  } | null;
+  if (!response.ok || !body?.access_token) {
+    throw new Error(`Shopify did not issue an access token (${response.status})`);
+  }
+  cachedToken = {
+    value: body.access_token,
+    expiresAt: Date.now() + (body.expires_in ?? 3600) * 1000,
+  };
+  return cachedToken.value;
+}
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -35,14 +74,16 @@ async function adminRequest<T>(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Shopify-Access-Token": ADMIN_TOKEN as string,
+        "X-Shopify-Access-Token": await getAccessToken(),
       },
       body: JSON.stringify({ query, variables }),
       cache: "no-store",
     }
   );
-  const body = (await response.json()) as AdminResult<T>;
-  if (!response.ok || body.errors || !body.data) {
+  // A rejected token is dropped so the next sign-up fetches a fresh one.
+  if (response.status === 401) cachedToken = null;
+  const body = (await response.json().catch(() => null)) as AdminResult<T> | null;
+  if (!response.ok || !body || body.errors || !body.data) {
     throw new Error(`Shopify Admin API request failed (${response.status})`);
   }
   return body.data;
@@ -107,7 +148,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ saved: false }, { status: 400 });
   }
 
-  if (!ADMIN_TOKEN || !STORE_DOMAIN) {
+  if (!CLIENT_ID || !CLIENT_SECRET || !STORE_DOMAIN) {
     return NextResponse.json({ saved: false, reason: "not-configured" });
   }
 
